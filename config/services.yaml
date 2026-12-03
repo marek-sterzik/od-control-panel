@@ -44,6 +44,7 @@ services:
     App\Framework\ThemeManager:
         arguments:
             $themeDir: '%kernel.project_dir%/templates/themes'
+            $ratingFile: '%kernel.project_dir%/config/theme-rating.yaml'
     App\Controller\AdminerController:
         arguments:
             $databaseUrl: '%env(resolve:DATABASE_URL)%'

@@ -3,16 +3,21 @@
 namespace App\Framework;
 
 use Exception;
+use Symfony\Component\Yaml\Yaml;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Cookie;
 
 class ThemeManager
 {
-    const PREFERED_THEME = "ugly";
+    private array $themeRating;
 
-    public function __construct(private RequestStack $requestStack, private string $themeDir)
-    {
+    public function __construct(
+        private RequestStack $requestStack,
+        private string $themeDir,
+        string $ratingFile
+    ) {
+        $this->themeRating = $this->loadThemeRating($ratingFile);
     }
 
     private ?array $themes = null;
@@ -30,11 +35,6 @@ class ThemeManager
             return $theme;
         }
         return null;
-    }
-
-    private function getPreferedTheme(): ?string
-    {
-        return self::PREFERED_THEME;
     }
 
     public function themeExists(string $theme): bool
@@ -61,9 +61,6 @@ class ThemeManager
     public function getCurrentTheme(): string
     {
         $theme = $this->existingTheme($this->getStoredTheme());
-        if ($theme === null) {
-            $theme = $this->existingTheme($this->getPreferedTheme());
-        }
         if ($theme === null) {
             $theme = array_key_first($this->listThemes());
         }
@@ -135,12 +132,19 @@ class ThemeManager
                         "description" => $data['description'] ?? $file,
                         "author" => $data['author'] ?? 'unknown',
                         "features" => $data["features"],
+                        "rating" => $this->themeRating[$file] ?? $this->themeRating["_default"],
                     ];
                 }
             }
             closedir($dd);
         }
-        asort($themes);
+        uasort($themes, function($a, $b){
+            $rating = $a["rating"] <=> $b["rating"];
+            if ($rating !== 0) {
+                return $rating;
+            }
+            return $a["theme"] <=> $b["theme"];
+        });
         $this->themes = $themes;
         return $themes;
     }
@@ -152,5 +156,26 @@ class ThemeManager
             fn ($theme) => array_merge($theme, ["active" => ($theme["theme"] === $currentTheme) ? true : false]),
             array_values($this->listThemes())
         );
+    }
+
+    private function loadThemeRating(string $ratingFile): array
+    {
+        $ratingData = Yaml::parseFile($ratingFile);
+        if (!is_array($ratingData)) {
+            $ratingData = [];
+        }
+        $ratingData = $ratingData["rating"] ?? [];
+        if (!is_array($ratingData)) {
+            $ratingData = [];
+        }
+        foreach (array_keys($ratingData) as $theme) {
+            if (!is_int($ratingData[$theme])) {
+                unset($ratingData[$theme]);
+            }
+        }
+        if (!isset($rating["_default"])) {
+            $rating["_default"] = 0;
+        }
+        return $ratingData;
     }
 }
