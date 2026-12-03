@@ -1,142 +1,60 @@
-function getSwitchId(mev, $el) {
-    return ($el && $el.attr("data-part")) || (mev.state && mev.state.id) || mev.componentId;
-}
+function syncSwitchVisuals(mev) {
+    const stateObj = mev.state || {};
+    const isOn = Boolean(stateObj.state);
+    const isBlink = Boolean(stateObj.blink);
 
-function getLampColorClass(partName) {
-    if (partName === "blue") return "active-blue";
-    if (partName === "red") return "active-red";
-    if (partName === "green") return "active-green";
-    if (partName === "yellow") return "active-yellow";
-    return "active-default";
-}
-
-function shouldLampBlink(stateObj) {
-    if (!stateObj) return false;
-    return Boolean(
-        stateObj.blink ||
-        stateObj.blinking ||
-        stateObj.pulse ||
-        stateObj.flash ||
-        stateObj.mode === "blink"
-    );
-}
-
-function syncBlinkButton(mev, partName, blinkEnabled) {
-    const btn = mev.element.find('.blink-toggle[data-part="' + partName + '"]');
-    if (!btn.length) return;
-    btn.attr("data-blink", blinkEnabled ? "1" : "0");
-    btn.toggleClass("active is-blinking btn-warning", blinkEnabled);
-    btn.toggleClass("btn-outline-secondary", !blinkEnabled);
-}
-
-function applySwitchState(mev, stateOverride) {
-    const stateObj = stateOverride || mev.state;
-    if (!stateObj) return;
-
-    const isChecked = Boolean(stateObj.state);
-    const blinkEnabled = shouldLampBlink(stateObj);
-    const customColor = stateObj.color || null;
-
-    mev.element.find("input.switch-input").each(function() {
-        const $input = $(this);
-        const partName = getSwitchId(mev, $input);
-        $input.prop("checked", isChecked);
-        syncBlinkButton(mev, partName, blinkEnabled);
-
-        const indicator = mev.element.find('.indicator-lamp[data-switch-id="' + partName + '"]');
-        if (indicator.length) {
-            indicator.removeClass("active-blue active-red active-green active-yellow active-default blink");
-            indicator.css({
-                "background-color": "",
-                "box-shadow": ""
-            });
-
-            if (isChecked) {
-                indicator.addClass(getLampColorClass(partName));
-                if (customColor) {
-                    indicator.css({
-                        "background-color": customColor,
-                        "box-shadow": "0 0 10px " + customColor + ", inset 0 0 3px rgba(255, 255, 255, 0.5)"
-                    });
-                }
-                if (blinkEnabled) {
-                    indicator.addClass("blink");
-                }
-            }
+    const parts = Array.isArray(stateObj.parts) ? stateObj.parts : ["state", "blink"];
+    for (const part of parts) {
+        if (part in stateObj) {
+            mev.element.find('input[data-part="' + part + '"]').prop("checked", Boolean(stateObj[part]));
         }
-    });
-}
+    }
 
-function sendSwitchState(mev, checked) {
-    if (!mev.component) return;
-    if (checked) {
-        if (typeof mev.component.setPart === "function") mev.component.setPart("state");
-        else if (typeof mev.component.set === "function") mev.component.set();
-        else if (typeof mev.component.toggle === "function") mev.component.toggle();
-    } else {
-        if (typeof mev.component.clearPart === "function") mev.component.clearPart("state");
-        else if (typeof mev.component.clear === "function") mev.component.clear();
-        else if (typeof mev.component.toggle === "function") mev.component.toggle();
+    const blinkWrap = mev.element.find(".blink-switch-wrap");
+    blinkWrap.toggleClass("is-blinking", isBlink);
+
+    const lamp = mev.element.find(".indicator-lamp");
+    if (lamp.length) {
+        if (stateObj.color) {
+            lamp.css("--lamp-color", stateObj.color);
+        }
+        const shouldLight = isOn || isBlink;
+        lamp.toggleClass("is-on", shouldLight);
+        lamp.toggleClass("blink", shouldLight && isBlink);
     }
 }
-
-function sendBlinkState(mev, blinkEnabled) {
-    if (!mev.component) return;
-    if (blinkEnabled) {
-        if (typeof mev.component.setPart === "function") mev.component.setPart("blink");
-    } else {
-        if (typeof mev.component.clearPart === "function") mev.component.clearPart("blink");
-    }
-}
-
-metrix.onLoad("switch", function(mev) {
-    const compId = getSwitchId(mev);
-    console.log("onLoad switch:", compId, mev.state);
-    applySwitchState(mev);
-
-    mev.element.find("input.switch-input").off("click change").on("change", function() {
-        const checked = $(this).prop("checked");
-        const partName = getSwitchId(mev, $(this));
-        const currentBlink = mev.element.find('.blink-toggle[data-part="' + partName + '"]').attr("data-blink") === "1";
-        console.log("switch change:", partName, "checked =", checked);
-        applySwitchState(mev, {
-            state: checked,
-            blink: currentBlink,
-            color: mev.state ? mev.state.color : null
-        });
-        sendSwitchState(mev, checked);
-    });
-
-    mev.element.find(".blink-toggle").off("click").on("click", function() {
-        const $btn = $(this);
-        const partName = getSwitchId(mev, $btn);
-        const nextBlink = $btn.attr("data-blink") !== "1";
-        const isChecked = mev.element.find('input.switch-input[data-part="' + partName + '"]').prop("checked");
-        console.log("blink toggle click:", partName, "blink =", nextBlink);
-        applySwitchState(mev, {
-            state: isChecked,
-            blink: nextBlink,
-            color: mev.state ? mev.state.color : null
-        });
-        sendBlinkState(mev, nextBlink);
-    });
-});
 
 metrix.onChange("switch", function(mev) {
-    console.log("onChange switch:", getSwitchId(mev), mev.state);
-    applySwitchState(mev);
+    syncSwitchVisuals(mev);
 });
 
-function updateSegment(element, explicitValue) {
-    const value = (typeof explicitValue === "string" && explicitValue.length >= 8)
-        ? explicitValue
-        : (element.attr("data-value") || "00000000");
+metrix.onLoad("switch", function(mev) {
+    syncSwitchVisuals(mev);
 
-    element.attr("data-value", value);
+    mev.element.find("input").off("click change").on("change", function() {
+        const part = $(this).attr("data-part");
+        if (!part) return;
 
+        const nextVal = $(this).prop("checked");
+        if (nextVal) {
+            mev.component.setPart(part);
+        } else {
+            mev.component.clearPart(part);
+        }
+
+        if (mev.state) {
+            mev.state[part] = nextVal;
+            syncSwitchVisuals(mev);
+        }
+    });
+});
+
+function updateSegment(element) {
+    const raw = element.attr("data-value");
+    const value = raw === undefined || raw === null || raw === "" ? "00000000" : String(raw).padEnd(8, "0");
     for (var i = 0; i < 8; i++) {
-        const bit = value.substr(i, 1) === "1" ? "1" : "0";
-        element.find('[data-segment="' + i + '"]').attr("data-value", bit);
+        const enabled = value.charAt(i) === "1" ? "1" : "0";
+        element.find('[data-segment="' + i + '"]').attr("data-value", enabled);
     }
 }
 
@@ -154,31 +72,29 @@ function updateSegmentText(element, text) {
 }
 
 metrix.onLoad("segment", function(mev) {
-    console.log("onLoad segment:", mev.state && mev.state.id, mev.state);
-    const stateObj = mev.state || {};
-    const stateList = Array.isArray(stateObj.state) ? stateObj.state : [];
-    const segStateList = Array.isArray(stateObj.segment_state) ? stateObj.segment_state : [];
-    const digitCount = Math.max(stateList.length, segStateList.length, mev.element.find("section.segment").length);
+    const stateList = (mev.state && Array.isArray(mev.state.state)) ? mev.state.state : [];
+    const digits = mev.element.find("section.segment");
 
-    for (var i = 0; i < digitCount; i++) {
-        const el = mev.element.find('section[data-digit="' + i + '"]');
-        el.find("div, span").off("click").on("click", function(ev) {
-            ev.stopPropagation();
-            const digit = parseInt($(this).closest("section.segment").attr("data-digit"), 10);
+    digits.each(function() {
+        const el = $(this);
+        const i = parseInt(el.attr("data-digit"), 10);
+        if (Number.isNaN(i)) return;
+
+        el.find("div, span").off("click").on("click", function() {
+            const digit = parseInt($(this).parent().attr("data-digit"), 10);
             const segment = parseInt($(this).attr("data-segment"), 10);
-            console.log("segment click:", { digit, segment });
-            if (!Number.isNaN(digit) && !Number.isNaN(segment) && mev.component && typeof mev.component.digit === "function") {
+            if (!Number.isNaN(digit) && !Number.isNaN(segment)) {
                 mev.component.digit(digit).toggle(segment);
             }
         });
-        updateSegment(el, segStateList[i]);
+        updateSegment(el);
 
         const segmentInput = mev.element.find('div.segment-text input[data-digit="' + i + '"]');
         const submitText = function() {
             const value = $(this).prop("value");
             const digit = parseInt($(this).attr("data-digit"), 10);
             const originalValue = $(this).attr("data-expected-value");
-            if (value !== "" && value !== originalValue && mev.component && typeof mev.component.digit === "function") {
+            if (value !== "" && value !== originalValue) {
                 mev.component.digit(digit).write(value);
             }
         };
@@ -187,18 +103,18 @@ metrix.onLoad("segment", function(mev) {
                 submitText.call(this);
             }
         });
-        updateSegmentText(segmentInput, stateList[i]);
-    }
+        if (i < stateList.length) {
+            updateSegmentText(segmentInput, stateList[i]);
+        }
+    });
 
-    mev.element.find("button").not(".blink-toggle").off("click").on("click", function() {
+    mev.element.find("button").off("click").on("click", function() {
         const direction = $(this).attr("data-direction");
         const digit = parseInt($(this).attr("data-digit"), 10);
-        console.log("segment button click:", { direction, digit });
         var category = mev.element.find("select.cycle-category").prop("value");
-        if (!category) {
+        if (category === "") {
             category = null;
         }
-        if (!mev.component || typeof mev.component.digit !== "function") return;
         if (direction === "prev") {
             mev.component.digit(digit).prev(category);
         } else if (direction === "next") {
@@ -212,18 +128,23 @@ metrix.onLoad("segment", function(mev) {
 });
 
 metrix.onChange("segment", function(mev) {
-    console.log("onChange segment:", mev.state && mev.state.id, mev.state);
-    const stateObj = mev.state || {};
-    const stateList = Array.isArray(stateObj.state) ? stateObj.state : [];
-    const segStateList = Array.isArray(stateObj.segment_state) ? stateObj.segment_state : [];
-    const digitCount = Math.max(stateList.length, segStateList.length, mev.element.find("section.segment").length);
+    const stateList = (mev.state && Array.isArray(mev.state.state)) ? mev.state.state : [];
+    const segStateList = (mev.state && Array.isArray(mev.state.segment_state)) ? mev.state.segment_state : [];
+    const digits = mev.element.find("section.segment");
 
-    for (var i = 0; i < digitCount; i++) {
-        const el = mev.element.find('section[data-digit="' + i + '"]');
-        updateSegment(el, segStateList[i]);
-        updateSegmentText(
-            mev.element.find('div.segment-text input[data-digit="' + i + '"]'),
-            stateList[i]
-        );
-    }
+    digits.each(function() {
+        const el = $(this);
+        const i = parseInt(el.attr("data-digit"), 10);
+        if (Number.isNaN(i)) return;
+
+        if (i < segStateList.length && segStateList[i] !== undefined) {
+            el.attr("data-value", segStateList[i]);
+        }
+        updateSegment(el);
+
+        const segInput = mev.element.find('div.segment-text input[data-digit="' + i + '"]');
+        if (i < stateList.length && stateList[i] !== undefined) {
+            updateSegmentText(segInput, stateList[i]);
+        }
+    });
 });
